@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Random Adventure Roguelike — Versión ampliada (móvil)</title>
+<style>
+:root{/* CSS variables */}
+html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:linear-gradient(180deg,#03121b,#041a28);color:#e6eef8}
+.app{max-width:980px;margin:0 auto;padding:10px;display:flex;flex-direction:column;gap:10px}
+.hdr{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:16px;margin:0}
+.game-panel{background:rgba(255,255,255,.02);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px}
+canvas{width:100%;height:auto;border-radius:8px;background:#021019;display:block}
+.controls{display:flex;gap:8px;flex-wrap:wrap}
+button{background:#7dd3fc;color:#052027;border:0;padding:8px 10px;border-radius:10px;font-weight:700;flex:1;min-width:110px}
+.status-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.stat{background:rgba(255,255,255,.02);padding:8px;border-radius:8px;flex:1;min-width:90px;text-align:center}
+.log{height:160px;overflow:auto;background:rgba(0,0,0,.16);padding:8px;border-radius:8px;margin-top:8px;font-size:13px}
+.touch-pad{display:flex;gap:8px;justify-content:center;align-items:center;margin-top:6px}
+.dpad{width:140px;height:140px;border-radius:12px;background:rgba(255,255,255,.02);display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:6px;box-sizing:border-box}
+.dpad button{background:transparent;color:#94a3b8;border:1px solid rgba(255,255,255,.03);border-radius:6px;padding:8px;font-weight:700}
+.action-pad{display:flex;flex-direction:column;gap:8px}
+.badge{font-size:12px;color:#94a3b8}
+.inv{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.item{background:rgba(255,255,255,.02);padding:6px;border-radius:8px;font-size:13px}
+.footer{font-size:12px;color:#94a3b8;text-align:center;margin-top:6px}
+@media(min-width:700px){ .dpad{width:180px;height:180px} .log{height:220px} }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="hdr">
+    <h1>Random Adventure Roguelike — Ampliado</h1>
+    <div style="text-align:right">
+      <div class="badge">Seed</div>
+      <div id="seedShort" style="font-family:monospace">-</div>
+    </div>
+  </div>
+
+  <div class="game-panel">
+    <canvas id="gameCanvas" width="640" height="480"></canvas>
+
+    <div class="status-row">
+      <div class="stat"><div class="badge">HP</div><div id="hpText">30/30</div></div>
+      <div class="stat"><div class="badge">Comida</div><div id="foodText">5</div></div>
+      <div class="stat"><div class="badge">Piso</div><div id="floorText">1</div></div>
+      <div class="stat"><div class="badge">Monedas</div><div id="coinsText">0</div></div>
+    </div>
+
+    <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
+      <button id="btnNew">Nueva partida</button>
+      <button id="btnSeed">Aleatoria</button>
+      <button id="btnNextFloor">Bajar piso</button>
+      <button id="btnShop">Tienda</button>
+      <button id="btnSave">Guardar</button>
+    </div>
+
+    <div class="log" id="log">Bienvenido. Partida ampliada: items épicos, enemigos con habilidades y varios mundos (biomas). Usa la d-pad o teclado.</div>
+
+    <div class="touch-pad">
+      <div class="dpad" id="dpad">
+        <button data-dir="nw">↖</button><button data-dir="n">↑</button><button data-dir="ne">↗</button>
+        <button data-dir="w">←</button><button data-dir="stop">●</button><button data-dir="e">→</button>
+        <button data-dir="sw">↙</button><button data-dir="s">↓</button><button data-dir="se">↘</button>
+      </div>
+
+      <div class="action-pad">
+        <button id="btnAttack">Atacar</button>
+        <button id="btnInteract">Interacción</button>
+        <button id="btnUse">Usar item</button>
+        <button id="btnWait">Esperar</button>
+      </div>
+    </div>
+
+    <div style="margin-top:8px">
+      <div class="badge">Inventario</div>
+      <div class="inv" id="inventory"></div>
+    </div>
+
+    <div class="footer">Objetivo: atraviesa 3 mundos, cada uno con 4 pisos y derrota al guardián final. Guardado local posible.</div>
+  </div>
+</div>
+
+<script>
+// ---- Embedded sprites (base64 PNG) ----
+const SPRITES = {
+  player: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJUlEQVR4nGP8//9/AAMFgPHDs43/KTGAiRLNowaMGjBqABUNAAAG+wbygRLIZwAAAABJRU5ErkJggg==",
+  grunt: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJElEQVR4nGP8//9/AAMFgHGLjc1/SgxgokTzqAGjBowaQEUDAN/7BZdgtrNiAAAAAElFTkSuQmCC",
+  ranged: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJElEQVR4nGP8//9/AAMFgLGi58R/SgxgokTzqAGjBowaQEUDAD+ABjfsBE/OAAAAAElFTkSuQmCC",
+  fast: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJElEQVR4nGP8//9/AAMFgPFEj81/SgxgokTzqAGjBowaQEUDAFxBBfvbWxpOAAAAAElFTkSuQmCC",
+  tank: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJElEQVR4nGP8//9/AAMFgDElpeI/JQYwUaJ51IBRA0YNoKIBACuCBas2NKkEAAAAAElFTkSuQmCC",
+  chest: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJElEQVR4nGP8//9/AAMFgLEnz+Y/JQYwUaJ51IBRA0YNoKIBAAXkBaEY5sReAAAAAElFTkSuQmCC",
+  stairs: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJElEQVR4nGP8//9/AAMFgNGmJ+A/JQYwUaJ51IBRA0YNoKIBAJNrBYMGqBx5AAAAAElFTkSuQmCC",
+  amulet: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJUlEQVR4nGP8//9/AAMFgHFBwJb/lBjARInmUQNGDRg1gIoGAACnpQYPsL+SkwAAAABJRU5ErkJggg=="
+};
+
+// ---- RNG ----
+function rngFactory(seed){ let s = seed >>> 0; if (s===0) s=1; return function(){ s = (Math.imul(48271, s) % 2147483647) >>> 0; return (s & 0x7fffffff)/2147483647; }; }
+function randomSeed(){ return Math.floor(Math.random()*4294967295); }
+
+// ---- Game data: items and enemies ----
+const ITEMS = [
+  { id:'pocion_fuego', name:'Poción de Fulgor', rarity:'común', desc:'Cura 20 HP y aplica 3 turnos de ardor al enemigo si lo usas en combate.', effect: (g)=>{ g.player.hp = Math.min(g.player.maxHp, g.player.hp+20); } },
+  { id:'amuletomurmur', name:'Amuleto del Murmullo', rarity:'raro', desc:'Pasiva: +5% crítico.', effect: null },
+  { id:'espada_runa', name:'Espada Runa de Vor', rarity:'épico', desc:'+6 daño base. Golpe crítico tiene 25% de infligir sangrado.', effect: null },
+  { id:'comida_epica', name:'Ración del Viajero', rarity:'común', desc:'Restaura 1 comida y 10 HP cuando la comes.', effect: (g)=>{ g.player.food = Math.min(9, g.player.food+1); g.player.hp = Math.min(g.player.maxHp, g.player.hp+10); } }
+];
+
+const ENEMY_TEMPLATES = [
+  { type:'grunt', name:'Esbirro', hp:20, dmg:[4,7], speed:1, behavior:'melee', ability:null },
+  { type:'fast', name:'Duelista', hp:16, dmg:[3,5], speed:2, behavior:'agresivo', ability:'dash' },
+  { type:'ranged', name:'Arquero espectral', hp:18, dmg:[3,6], speed:1, behavior:'distancia', ability:'pierce' },
+  { type:'tank', name:'Guardia pétreo', hp:40, dmg:[6,9], speed:1, behavior:'defensa', ability:'stun_shield' }
+];
+
+// ---- Worlds / biomas ----
+const WORLDS = [
+  { id:'bosque', name:'Bosque Sombrío', color:'#0b2230', description:'Ramas húmedas y sombras que susurran.' },
+  { id:'ruinas', name:'Ruinas Antiguas', color:'#221f2a', description:'Paredes derruidas y trampas ocultas.' },
+  { id:'caverna', name:'Caverna Ígnea', color:'#2b0f0f', description:'Calor y rocas con cristales.' }
+];
+
+// ---- Game state ----
+let seed = randomSeed();
+let rnd = rngFactory(seed);
+let map = null;
+let player = null;
+let logEl = document.getElementById('log');
+let canvas = document.getElementById('gameCanvas');
+let ctx = canvas.getContext('2d', {alpha:false});
+const IMGS = {};
+
+// ---- Utilities ----
+function log(t){ logEl.innerHTML = `<div>${t}</div>` + logEl.innerHTML; }
+function setSeedDisplay(s){ document.getElementById('seedShort').innerText = s; }
+function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+
+// ---- Map generation (rooms) ----
+function generateMap(seedVal, worldIndex=0, floor=1){
+  const rng = rngFactory(seedVal + worldIndex*997 + floor*1013);
+  const w = 18, h = 14;
+  let grid = Array.from({length:h},()=>Array.from({length:w},()=>0)); // 0 empty, 1 floor, 2 enemy, 3 chest, 4 stairs
+  // carve room rectangles
+  for(let r=0;r<7;r++){
+    let rw = Math.floor(3 + rng()*6);
+    let rh = Math.floor(3 + rng()*5);
+    let rx = Math.floor(rng() * (w - rw -1)) +1;
+    let ry = Math.floor(rng() * (h - rh -1)) +1;
+    for(let y=ry;y<ry+rh;y++) for(let x=rx;x<rx+rw;x++) grid[y][x]=1;
+  }
+  // place player start
+  let px=2,py=2;
+  outer: for(let y=1;y<h-1;y++) for(let x=1;x<w-1;x++) if(grid[y][x]===1){ px=x;py=y; break outer; }
+  // place stairs
+  for(let tries=0;tries<300;tries++){
+    let x = Math.floor(rng()*(w-2))+1, y=Math.floor(rng()*(h-2))+1;
+    if(grid[y][x]===1 && (Math.abs(x-px)>4 || Math.abs(y-py)>4)){ grid[y][x]=4; break; }
+  }
+  // place enemies influenced by floor and world
+  const enemyCount = Math.min(12, 3 + floor*2 + Math.floor(worldIndex*1.5));
+  for(let i=0;i<enemyCount;i++){
+    let placed=false, t=0;
+    while(!placed && t<300){
+      let x = Math.floor(rng()*(w-2))+1, y=Math.floor(rng()*(h-2))+1;
+      if(grid[y][x]===1 && Math.abs(x-px)+Math.abs(y-py) > 2){
+        // choose enemy type weighted by world/floor
+        let pick = Math.floor(rng()*ENEMY_TEMPLATES.length);
+        grid[y][x]=2 + pick; // 2 = grunt, 3 = pick2 etc.
+        placed=true;
+      }
+      t++;
+    }
+  }
+  // chests
+  for(let i=0;i<Math.max(1, Math.floor(enemyCount/4)); i++){
+    let t=0; while(t<300){
+      let x=Math.floor(rng()*(w-2))+1,y=Math.floor(rng()*(h-2))+1;
+      if(grid[y][x]===1){ grid[y][x]=3; break; }
+      t++;
+    }  
+  }
+  return {w,h,grid,playerStart:{x:px,y:py},worldIndex, floor };
+}
+
+// ---- Player and inventory ----
+function newGame(newSeed=null){
+  if(newSeed===null) seed = randomSeed(); else seed = newSeed;
+  rnd = rngFactory(seed);
+  player = {
+    hp:40, maxHp:40, food:5, coins:0, floor:1, world:0,
+    x:0,y:0, inventory: [ {id:'pocion_fuego', q:2}, {id:'comida_epica', q:1} ],
+    equip: { weapon:null, amulet:null }, xp:0
+  };
+  map = generateMap(seed, player.world, player.floor);
+  player.x = map.playerStart.x; player.y = map.playerStart.y;
+  setSeedDisplay(seed);
+  log(`Nueva partida: Mundo ${WORLDS[player.world].name}, Piso ${player.floor} — seed ${seed}.`);
+  updateHUD(); draw();
+  renderInventory();
+}
+
+// ---- Inventory rendering ----
+function renderInventory(){
+  const inv = document.getElementById('inventory');
+  inv.innerHTML = '';
+  player.inventory.forEach(it=>{
+    const meta = ITEMS.find(i=>i.id===it.id) || {name:it.id};
+    const el = document.createElement('div');
+    el.className='item';
+    el.innerText = `${meta.name} x${it.q}`;
+    el.onclick = ()=>{ useItem(it.id); };
+    inv.appendChild(el);
+  });
+}
+
+// ---- Use item ----
+function useItem(itemId){
+  const meta = ITEMS.find(i=>i.id===itemId);
+  if(!meta) return;
+  // consume one
+  const slot = player.inventory.find(s=>s.id===itemId);
+  if(!slot) return;
+  slot.q--; if(slot.q<=0) player.inventory = player.inventory.filter(s=>s.id!==itemId);
+  // apply effect if function
+  if(typeof meta.effect === 'function') meta.effect({player, map, rnd});
+  log(`Usaste: ${meta.name}. ${meta.desc}`);
+  updateHUD(); renderInventory(); draw();
+}
+
+// ---- Shop (simple) ----
+function openShop(){
+  const price = 10 + Math.floor(rnd()*15);
+  if(player.coins < price) { log(`Vendedor: necesitas ${price} monedas.`); return; }
+  player.coins -= price;
+  // gives random item
+  const it = ITEMS[Math.floor(rnd()*ITEMS.length)];
+  const slot = player.inventory.find(s=>s.id===it.id);
+  if(slot) slot.q++; else player.inventory.push({id:it.id, q:1});
+  log(`Compraste ${it.name} por ${price} monedas.`);
+  updateHUD(); renderInventory();
+}
+
+// ---- Movement and interactions ----
+function tryMove(dx,dy){
+  const nx = player.x + dx, ny = player.y + dy;
+  if(nx<0||ny<0||nx>=map.w||ny>=map.h) return;
+  const cell = map.grid[ny][nx];
+  if(cell===0) { log("No se puede pasar ahí."); return; }
+  if(cell===1){ player.x=nx; player.y=ny; log(`Te mueves.`); } 
+  else if(cell>=2){ // enemy cell: cell-2 index in templates
+    const idx = cell-2;
+    const tpl = ENEMY_TEMPLATES[idx] || ENEMY_TEMPLATES[0];
+    // enemy stats scale with floor/world
+    const scale = 1 + map.floor*0.15 + map.worldIndex*0.3;
+    const hp = Math.round(tpl.hp * scale);
+    const enemy = Object.assign({}, tpl, {curHp:hp});
+    // simple battle: player attack then enemy attacks with abilities
+    const playerDmg = 5 + Math.floor(rnd()*6) + (player.equip.weapon?6:0);
+    enemy.curHp -= playerDmg;
+    log(`Atacas a ${tpl.name} y le haces ${playerDmg} daño.`);
+    if(enemy.curHp>0){
+      // enemy attack
+      let ed = tpl.dmg[0] + Math.floor(rnd()*(tpl.dmg[1]-tpl.dmg[0]+1));
+      // abilities
+      if(tpl.ability==='dash'){
+        if(rnd()>0.6){ ed *= 1; log(`${tpl.name} se desliza y realiza un ataque rápido.`); }
+      } else if(tpl.ability==='pierce'){
+        if(rnd()>0.7){ ed += 2; log(`${tpl.name} ataca con flechas perforantes.`); }
+      } else if(tpl.ability==='stun_shield'){
+        if(rnd()>0.85){ log(`${tpl.name} activa su coraza, reduciendo el daño del próximo ataque.`); }
+      }
+      player.hp -= Math.round(ed);
+      log(`${tpl.name} te golpea por ${Math.round(ed)}.`); 
+      if(player.hp>0){
+        if(rnd()>0.4){ const gained = 2 + Math.floor(rnd()*6); player.coins += gained; log(`Derrotado. Consigues ${gained} monedas.`); }
+      } else { log("Has muerto. Fin de la run."); }
+    } else {
+      log(`Has eliminado a ${tpl.name}.`);
+      map.grid[ny][nx]=1;
+      player.x=nx; player.y=ny;
+    }
+    if(enemy.curHp<=0) map.grid[ny][nx]=1;
+  } else if(cell===3){
+    map.grid[ny][nx]=1;
+    if(rnd()>0.7){
+      const it = ITEMS[Math.floor(rnd()*ITEMS.length)];
+      const slot = player.inventory.find(s=>s.id===it.id);
+      if(slot) slot.q++; else player.inventory.push({id:it.id,q:1});
+      log(`Abriste un cofre: obtienes ${it.name}.`);
+    } else {
+      const coins = 5 + Math.floor(rnd()*12);
+      player.coins += coins;
+      log(`Abriste un cofre: monedas +${coins}.`);
+    }
+    player.x=nx; player.y=ny;
+  } else if(cell===4){
+    log("Has encontrado las escaleras. Baja para continuar o pulsa 'Bajar piso'.");
+    player.x=nx; player.y=ny;
+  }
+  if(player.hp<=0){ log("Has muerto. Pulsa Nueva partida."); }
+  updateHUD(); renderInventory(); draw();
+}
+
+// ---- HUD and draw ----
+function updateHUD(){
+  document.getElementById('hpText').innerText = `${player.hp}/${player.maxHp}`;
+  document.getElementById('foodText').innerText = player.food;
+  document.getElementById('floorText').innerText = player.floor;
+  document.getElementById('coinsText').innerText = player.coins;
+}
+
+function loadImagesAndDraw(){
+  let loaded=0, total=Object.keys(SPRITES).length;
+  Object.keys(SPRITES).forEach(k=>{
+    const img = new Image();
+    img.src = SPRITES[k];
+    img.onload = ()=>{ loaded++; if(loaded===total) draw(); };
+    IMGS[k]=img;
+  });
+}
+
+function draw(){
+  if(!map) return;
+  const cell = Math.min(canvas.width / map.w, canvas.height / map.h);
+  ctx.fillStyle = WORLDS[map.worldIndex].color || '#021019'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  // grid
+  for(let y=0;y<map.h;y++) for(let x=0;x<map.w;x++){
+    const gx = x*cell, gy = y*cell;
+    if(map.grid[y][x]===1){ ctx.fillStyle='#0b2230'; ctx.fillRect(gx,gy,cell-1,cell-1); }
+    else if(map.grid[y][x]>=2){ 
+      const idx = map.grid[y][x]-2;
+      const key = ['grunt','fast','ranged','tank'][idx] || 'grunt';
+      const img = IMGS[key];
+      if(img && img.complete) ctx.drawImage(img, gx+2, gy+2, cell-4, cell-4);
+      else { ctx.fillStyle='#6b2c2c'; ctx.fillRect(gx,gy,cell-1,cell-1); }
+    } else if(map.grid[y][x]===3){ const img = IMGS.chest; if(img && img.complete) ctx.drawImage(img, gx+2, gy+2, cell-4, cell-4); else { ctx.fillStyle='#5a4825'; ctx.fillRect(gx,gy,cell-1,cell-1); } }
+    else if(map.grid[y][x]===4){ const img = IMGS.stairs; if(img && img.complete) ctx.drawImage(img, gx+2, gy+2, cell-4, cell-4); else { ctx.fillStyle='#2f6b3f'; ctx.fillRect(gx,gy,cell-1,cell-1); } }
+    else { ctx.fillStyle='#04202a'; ctx.fillRect(gx,gy,cell-1,cell-1); }
+  }
+  // player
+  const px = player.x*cell, py = player.y*cell;
+  const pimg = IMGS.player;
+  if(pimg && pimg.complete) ctx.drawImage(pimg, px+2, py+2, cell-4, cell-4);
+  else { ctx.fillStyle='#f3e9b1'; ctx.beginPath(); ctx.arc((player.x+0.5)*cell, (player.y+0.5)*cell, cell*0.35,0,Math.PI*2); ctx.fill(); }
+}
+
+// ---- Input bindings ----
+document.addEventListener('keydown', e=>{
+  const key = e.key.toLowerCase();
+  if(key==='arrowup' || key==='w') tryMove(0,-1);
+  if(key==='arrowdown' || key==='s') tryMove(0,1);
+  if(key==='arrowleft' || key==='a') tryMove(-1,0);
+  if(key==='arrowright' || key==='d') tryMove(1,0);
+  if(key===' ') log("Interactuaste.");
+});
+
+document.getElementById('btnNew').addEventListener('click', ()=> newGame());
+document.getElementById('btnSeed').addEventListener('click', ()=> newGame());
+document.getElementById('btnNextFloor').addEventListener('click', ()=> {
+  if(map){
+    player.floor++;
+    if(player.floor>4){ 
+      player.world++; player.floor=1;
+      if(player.world>=WORLDS.length){ log("¡Has completado todos los mundos! Reiniciando partida."); player.world=0; }
+    }
+    map = generateMap(seed, player.world, player.floor);
+    player.x = map.playerStart.x; player.y = map.playerStart.y;
+    log(`Bajas al piso ${player.floor} del mundo ${WORLDS[player.world].name}.`);
+    updateHUD(); draw();
+  }
+});
+document.getElementById('btnShop').addEventListener('click', openShop);
+document.getElementById('btnAttack').addEventListener('click', ()=> log("Atacar: usa d-pad hacia la casilla del enemigo."));
+document.getElementById('btnInteract').addEventListener('click', ()=> log("Interactuar (demo)."));
+document.getElementById('btnUse').addEventListener('click', ()=> { if(player.inventory.length) useItem(player.inventory[0].id); else log('No tienes items.'); });
+document.getElementById('btnWait').addEventListener('click', ()=> log("Esperas un turno."));
+
+document.getElementById('dpad').addEventListener('click', e=>{ if(e.target && e.target.dataset && e.target.dataset.dir) handleDir(e.target.dataset.dir); });
+document.getElementById('dpad').addEventListener('touchstart', e=>{ if(e.target && e.target.dataset && e.target.dataset.dir) handleDir(e.target.dataset.dir); });
+
+function handleDir(dir){
+  const mapDir = { 'n':[0,-1], 's':[0,1], 'w':[-1,0], 'e':[1,0], 'nw':[-1,-1], 'ne':[1,-1], 'sw':[-1,1], 'se':[1,1], 'stop':[0,0] };
+  const mv = mapDir[dir];
+  if(mv) tryMove(mv[0], mv[1]);
+}
+
+// ---- Save / Load local ----
+document.getElementById('btnSave').addEventListener('click', ()=> {
+  const key = 'rar_demo_save';
+  localStorage.setItem(key, JSON.stringify({seed, player}));
+  log('Partida guardada en el navegador.');
+});
+
+function tryLoad(){
+  const key='rar_demo_save';
+  const raw = localStorage.getItem(key);
+  if(raw){
+    try{ const obj = JSON.parse(raw); seed = obj.seed; player = obj.player; rnd = rngFactory(seed); map = generateMap(seed, player.world, player.floor); setSeedDisplay(seed); renderInventory(); updateHUD(); draw(); log('Partida cargada.'); return true; }catch(e){ console.error(e); return false; }
+  }
+  return false;
+}
+
+// ---- Init ----
+setSeedDisplay(seed);
+loadImagesAndDraw();
+if(!tryLoad()) newGame(seed);
+
+// responsive canvas sizing
+function resizeCanvas(){
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.floor(rect.width);
+  canvas.height = Math.floor(rect.width * 3/4);
+  draw();
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+
+// --- Guardado automático con localStorage ---
+function saveGame() {
+  const state = {
+    seed: currentSeed,
+    floor: player.floor,
+    hp: player.hp,
+    maxHp: player.maxHp,
+    food: player.food,
+    coins: player.coins,
+    inventory: player.inventory,
+  };
+  localStorage.setItem("roguelikeSave", JSON.stringify(state));
+  logMsg("Juego guardado automáticamente.");
+}
+
+function loadGame() {
+  const data = localStorage.getItem("roguelikeSave");
+  if (!data) return false;
+  try {
+    const state = JSON.parse(data);
+    currentSeed = state.seed;
+    rng = rngFactory(currentSeed);
+    player.floor = state.floor;
+    player.hp = state.hp;
+    player.maxHp = state.maxHp;
+    player.food = state.food;
+    player.coins = state.coins;
+    player.inventory = state.inventory;
+    generateFloor();
+    logMsg("Partida cargada desde guardado.");
+    return true;
+  } catch(e){ console.error(e); return false; }
+}
+
+// Botón manual de guardado
+document.addEventListener("DOMContentLoaded", ()=>{
+  const btn = document.createElement("button");
+  btn.textContent = "Guardar partida";
+  btn.onclick = saveGame;
+  document.querySelector(".controls").appendChild(btn);
+
+  // Intentar cargar al iniciar
+  setTimeout(()=>{
+    if(loadGame()){
+      updateUI();
+    }
+  }, 500);
+});
+
+</script>
+</body>
+</html>
